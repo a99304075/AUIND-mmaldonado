@@ -1,0 +1,69 @@
+version: '3.8'
+
+networks:
+  red-devops:
+    driver: bridge
+
+services:
+
+  # 1. REVERSE PROXY (Traefik) - El router inteligente del laboratorio
+  traefik:
+    image: traefik:v3.0
+    container_name: traefik_proxy
+    command:
+      - "--api.insecure=true" # Habilita el panel de control de Traefik
+      - "--providers.docker=true" # Escucha al motor de Docker
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80" # Escucha en el puerto web 80
+    ports:
+      - "80:80"       # Puerto de acceso general a aplicaciones
+      - "8080:8080"   # Panel de control de Traefik (Dashboard)
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro # Enlace al socket de Docker
+    networks:
+      - red-devops
+
+  # 2. APLICACIÓN WEB (Nginx) - El servidor web enlazado al Proxy
+  web_app:
+    image: nginx:alpine
+    container_name: nginx_app
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.webapp.rule=Host(`webapp.localhost`)" # Acceso vía URL local
+      - "traefik.http.services.webapp.loadbalancer.server.port=80"
+    networks:
+      - red-devops
+
+  # 3. CACHÉ (Redis) - Almacenamiento rápido en memoria
+  cache:
+    image: redis:alpine
+    container_name: redis_cache
+    ports:
+      - "6379:6379"
+    networks:
+      - red-devops
+
+  # 4. MAIL CATCHER (MailHog) - Interceptor de correos de desarrollo
+  mailhog:
+    image: mailhog/mailhog
+    container_name: mailhog_server
+    ports:
+      - "1025:1025" # Puerto SMTP para envío interno
+      - "8025:8025" # Interfaz gráfica web de MailHog
+    networks:
+      - red-devops
+
+  # 5. GUI MANAGER (Portainer) - Panel visual de administración
+  portainer:
+    image: portainer/portainer-ce:latest
+    container_name: portainer_gui
+    ports:
+      - "9443:9443" # Puerto seguro de administración HTTPS
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/var/data
+    networks:
+      - red-devops
+
+volumes:
+  portainer_data:
